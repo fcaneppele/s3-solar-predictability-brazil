@@ -1,21 +1,28 @@
 """
 s3pipe — pipeline for:
-"Maritime exposure and latitude control different components of daily solar
-irradiance predictability across Brazil" (Theoretical and Applied Climatology, submitted).
+"Seasonal and synoptic components of daily solar irradiation predictability across Brazil:
+the roles of cloudiness seasonality, maritime exposure and latitude" (manuscript submitted for publication).
 
 Steps (all paths relative to the repository root):
-  run_models()      six regressors + references, random 80/20 (sets A, B) and walk-forward 2018-2023 (set B)
-  coast_distance()  great-circle distance to the nearest ocean pixel (GLOBE land-sea mask)
-  descriptors()     climatological descriptors of each site (2013-2023)
-  decomposition()   seasonal share f, synoptic skill SS, identity R2 = f + SS(1-f), tests, bootstrap
-  tables()          Table 2 and Online Resources 1-2
-  figures()         Figs. 1-5 (TIFF 600 dpi, EPS, PDF, PNG)
+  run_models()             six regressors + references, random 80/20 (sets A, B) and walk-forward 2018-2023 (set B);
+                           warnings of every fit are logged (ANN convergence: results/tables/ann_convergence.csv)
+  coast_distance()         great-circle distance to the nearest ocean pixel (GLOBE land-sea mask)
+  descriptors()            climatological descriptors of each site (2013-2023)
+  decomposition()          seasonal share f, synoptic skill SS, identity R2 = f + SS(1-f), tests,
+                           block bootstrap over calendar test years (same years resampled at all sites)
+  tables()                 Tables 1-3 and the CSV files of Online Resources 1-2
+  kRs_tests()              Spearman correlations of the calibrated Hargreaves-Samani coefficient (Section 3.6)
+  interannual_trend()      drift of f and SS with test year (training length grows from 5 to 10 years)
+  open_ocean_distance()    sensitivity: distance to the open ocean, excluding estuaries and coastal lagoons
+  sensitivity_open_ocean() sensitivity: correlations of f and SS with the open-ocean distance
+  run_sensitivity()        sensitivity: predictor vector with sin/cos(WD2M) and/or the daily temperature range
+  figures()                Figs. 1-5 (TIFF 600 dpi, EPS, PDF, PNG)
+  esm()                    Online Resources 1-2 as .xlsx (metadata/esm_about.json)
 """
 from pathlib import Path
 import os, warnings
 import numpy as np, pandas as pd
 
-warnings.filterwarnings("ignore")
 ROOT = Path(os.environ.get("S3_ROOT", Path(__file__).resolve().parents[1]))
 DATA = ROOT / "data" / "raw"
 TAB = ROOT / "results" / "tables"
@@ -46,6 +53,15 @@ ENSEMBLE = ["RF", "GBT", "SVM", "ANN", "MARS"]
 MODELS = ENSEMBLE + ["CART"]
 COASTAL_FAO = {"Belem", "Fortaleza", "Recife", "Rio_de_Janeiro", "Porto_Alegre"}  # FAO-56 kRs = 0.19
 COAST_KM = 60.0
+N_BOOT, SEED = 2000, 42
+# sensitivity predictor vectors (walk-forward only): circular wind direction and/or daily temperature range
+FEAT_SENS = {"C1": ["T2M", "RH2M", "WD2M_sin", "WD2M_cos", "WS2M", "TOA_SW_DWN", "doy_sin", "doy_cos"],
+             "C2": FEAT_B + ["DTR"],
+             "C": ["T2M", "RH2M", "WD2M_sin", "WD2M_cos", "WS2M", "DTR", "TOA_SW_DWN", "doy_sin", "doy_cos"]}
+OPEN_OCEAN_R_KM = (5, 10, 20, 40)       # opening radii for the open-ocean distance
+OPEN_SEA_KM = 200.0                     # water at least this far from land is open sea
+META = ROOT / "metadata"
+ESM = ROOT / "results" / "esm"
 
 
 # ----------------------------------------------------------------- data & models
@@ -55,6 +71,9 @@ def load(city):
     d["year"] = d["date"].dt.year
     d["doy_sin"] = np.sin(2 * np.pi * d["doy"] / 365.25)
     d["doy_cos"] = np.cos(2 * np.pi * d["doy"] / 365.25)
+    d["WD2M_sin"] = np.sin(np.radians(d["WD2M"]))     # used only by the sensitivity vectors
+    d["WD2M_cos"] = np.cos(np.radians(d["WD2M"]))
+    d["DTR"] = d["T2M_MAX"] - d["T2M_MIN"]
     return d
 
 
@@ -109,10 +128,25 @@ def references(city, train, test):
             "HS_CAL": (k_cal * x_te).values}, k_cal
 
 
+def _fit(m, name, X, y, tag, conv, wlog):
+    """Fit one model, recording every warning (nothing is suppressed) and, for the ANN, convergence."""
+    from sklearn.exceptions import ConvergenceWarning
+    with warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        m.fit(X, y)
+    for x in w:
+        wlog.append(dict(**tag, model=name, category=x.category.__name__, message=str(x.message).splitlines()[0][:300]))
+    if name == "ANN":
+        mlp = m.named_steps["model"]
+        conv.append(dict(**tag, n_iter=int(mlp.n_iter_), max_iter=int(mlp.max_iter),
+                         converged=not any(issubclass(x.category, ConvergenceWarning) for x in w)))
+    return m
+
+
 def run_city(city):
     from sklearn.model_selection import train_test_split
     d = load(city)
-    rows, krow = [], []
+    rows, krow, conv, wlog = [], [], [], []
     # random 80/20
     i_tr, i_te = train_test_split(d.index, test_size=0.2, random_state=42)
     tr, te = d.loc[i_tr], d.loc[i_te]
@@ -123,7 +157,7 @@ def run_city(city):
         rows.append(dict(city=city, design="random", year="all", features="-", model=name, **metrics(te[TARGET], p)))
     for fs_name, fs in (("A", FEAT_A), ("B", FEAT_B)):
         for name, m in make_models().items():
-            m.fit(_arr(tr[fs]), _arr(tr[TARGET]))
+            _fit(m, name, _arr(tr[fs]), _arr(tr[TARGET]), dict(city=city, design="random", features=fs_name, test_year="all"), conv, wlog)
             p = m.predict(_arr(te[fs])); pr[f"{name}_{fs_name}"] = p
             rows.append(dict(city=city, design="random", year="all", features=fs_name, model=name, **metrics(te[TARGET], p)))
     pr.to_csv(PRED / f"{city}_random.csv", index=False)
@@ -136,7 +170,7 @@ def run_city(city):
         for name, p in ref.items():
             pr[name] = p
         for name, m in make_models().items():
-            m.fit(_arr(tr[FEAT_B]), _arr(tr[TARGET]))
+            _fit(m, name, _arr(tr[FEAT_B]), _arr(tr[TARGET]), dict(city=city, design="walkforward", features="B", test_year=str(Y)), conv, wlog)
             pr[f"{name}_B"] = m.predict(_arr(te[FEAT_B]))
         allp.append(pr)
     allp = pd.concat(allp, ignore_index=True)
@@ -148,7 +182,17 @@ def run_city(city):
         for Y, g in allp.groupby("year"):
             rows.append(dict(city=city, design="walkforward", year=str(Y), features=fs, model=model,
                              **metrics(g["obs"], g[c])))
-    return pd.DataFrame(rows), pd.DataFrame(krow)
+    return pd.DataFrame(rows), pd.DataFrame(krow), pd.DataFrame(conv), pd.DataFrame(wlog)
+
+
+def _write_logs(out, conv_name, warn_name):
+    conv = pd.concat([o[2] for o in out], ignore_index=True)
+    wl = [o[3] for o in out if len(o[3])]
+    wl = pd.concat(wl, ignore_index=True) if wl else pd.DataFrame(columns=["city", "design", "features", "test_year", "model", "category", "message"])
+    conv.to_csv(TAB / conv_name, index=False); wl.to_csv(TAB / warn_name, index=False)
+    print(f"ANN fits: {len(conv)}; not converged within max_iter: {int((~conv.converged).sum())}; "
+          f"warnings logged: {len(wl)} ({', '.join(f'{k}: {v}' for k, v in wl.groupby(['model', 'category']).size().items()) or 'none'})")
+    return conv, wl
 
 
 def run_models(n_jobs=2, cities=None):
@@ -156,6 +200,7 @@ def run_models(n_jobs=2, cities=None):
     out = Parallel(n_jobs=n_jobs, verbose=5)(delayed(run_city)(c) for c in (cities or CITIES))
     m = pd.concat([o[0] for o in out], ignore_index=True); k = pd.concat([o[1] for o in out], ignore_index=True)
     m.to_csv(TAB / "metrics_all.csv", index=False); k.to_csv(TAB / "kRs_calibrated_walkforward.csv", index=False)
+    _write_logs(out, "ann_convergence.csv", "warnings_log.csv")
     return m, k
 
 
@@ -233,17 +278,52 @@ def decomposition(n_boot=2000):
         g = g.set_index("city").loc[CITIES]
         for comp, x in (("f", "dist_coast_km"), ("SS", "abs_lat"), ("f", "abs_lat"), ("SS", "dist_coast_km")):
             tests.append(dict(design=f"walkforward_{Y}", component=comp, descriptor=x, rho=spearmanr(g[comp], desc[x])[0], p=np.nan))
-    rng = np.random.default_rng(42)
-    for comp in ("f", "SS"):
-        for x in ("abs_lat", "dist_coast_km"):
-            bs = []
-            for _ in range(n_boot):
-                v = yr.groupby("city")[comp].apply(lambda s: s.values[rng.integers(0, len(s), len(s))].mean()).loc[CITIES]
-                bs.append(spearmanr(v, desc[x])[0])
-            lo, hi = np.percentile(bs, [2.5, 97.5])
-            tests.append(dict(design="walkforward_bootstrap", component=comp, descriptor=x, rho=np.nan, p=np.nan, ci_lo=lo, ci_hi=hi))
+    pairs = [("f", desc.abs_lat), ("f", desc.dist_coast_km), ("SS", desc.abs_lat), ("SS", desc.dist_coast_km),
+             ("f", desc.r_phase_Kt_TOA)]
+    for (comp, x), (lo, hi) in zip(pairs, block_bootstrap(pairs, n_boot)):
+        tests.append(dict(design="walkforward_bootstrap", component=comp, descriptor=x.name, rho=np.nan, p=np.nan, ci_lo=lo, ci_hi=hi))
     t = pd.DataFrame(tests); t.to_csv(TAB / "decomposition_tests.csv", index=False)
     return d, med, t
+
+
+def _year_sums():
+    """Per site and test year: n, sum(obs), sum(obs^2), SSE of the climatology and SSE of each ensemble model."""
+    out = {}
+    for c in CITIES:
+        p = pd.read_csv(PRED / f"{c}_walkforward.csv")
+        g = p.groupby("year")
+        s = {"n": g.obs.size().values.astype(float), "s1": g.obs.sum().values, "s2": (p.obs ** 2).groupby(p.year).sum().values,
+             "ec": ((p.CLIM - p.obs) ** 2).groupby(p.year).sum().values}
+        for m in ENSEMBLE:
+            s[m] = ((p[f"{m}_B"] - p.obs) ** 2).groupby(p.year).sum().values
+        out[c] = s
+    return out
+
+
+def _pooled_components(s, idx):
+    """Pooled f and ensemble-median SS of one site over the test years idx (with repetition): same statistics as Table 2."""
+    n = s["n"][idx].sum(); var = s["s2"][idx].sum() / n - (s["s1"][idx].sum() / n) ** 2
+    ec = s["ec"][idx].sum()
+    return 1 - ec / n / var, float(np.median([1 - s[m][idx].sum() / ec for m in ENSEMBLE]))
+
+
+def block_bootstrap(pairs, n_boot=N_BOOT, seed=SEED):
+    """Percentile 95% intervals of Spearman rho(component, descriptor) for the fixed set of sites.
+    Each replicate draws the six calendar test years with replacement, the SAME years at every site, and recomputes
+    the pooled f and ensemble-median SS of each site from those years (an interannual interval, not a spatial one)."""
+    from scipy.stats import spearmanr
+    sums = _year_sums(); ny = len(TEST_YEARS)
+    full = {c: _pooled_components(sums[c], np.arange(ny)) for c in CITIES}
+    t2 = pd.read_csv(TAB / "decomposition_ensemble_median.csv", dtype={"year": str})
+    t2 = t2[(t2.design == "walkforward") & (t2.year == "pooled")].set_index("city")
+    assert all(abs(full[c][0] - t2.f[c]) < 1e-9 and abs(full[c][1] - t2.SS[c]) < 1e-9 for c in CITIES)
+    rng = np.random.default_rng(seed); bs = [[] for _ in pairs]
+    for _ in range(n_boot):
+        idx = rng.integers(0, ny, ny)
+        v = pd.DataFrame([_pooled_components(sums[c], idx) for c in CITIES], index=CITIES, columns=["f", "SS"])
+        for i, (comp, x) in enumerate(pairs):
+            bs[i].append(spearmanr(v[comp], x.loc[CITIES])[0])
+    return [tuple(np.nanpercentile(b, [2.5, 97.5])) for b in bs]
 
 
 def tables():
@@ -272,7 +352,178 @@ def tables():
     m[(m.design == "walkforward") | ((m.design == "random") & (m.features == "B"))].merge(
         dec[["city", "design", "year", "model", "f", "SS"]].rename(columns={"year": "year"}),
         on=["city", "design", "year", "model"], how="left").to_csv(TAB / "ESM_2_all_results.csv", index=False)
+    # Table 1: sites; Koppen class of the Alvares et al. (2013) map at the site coordinates (data/external, see README)
+    kop = pd.read_csv(ROOT / "data" / "external" / "koppen_alvares2013_sites.csv").set_index("city")
+    t1 = pd.DataFrame({"site": [NAME[c] for c in CITIES], "lat": desc.lat.loc[CITIES].values, "lon": desc.lon.loc[CITIES].values,
+                       "koppen": kop.koppen.loc[CITIES].values, "dist_coast_km": desc.dist_coast_km.loc[CITIES].values,
+                       "exposure": np.where(desc.maritime.loc[CITIES].astype(bool), "Maritime", "Continental"),
+                       "GHI_mean": desc.GHI_mean.loc[CITIES].values, "Kt_mean": desc.Kt_mean.loc[CITIES].values}, index=CITIES)
+    t1.index.name = "city"; t1.to_csv(TAB / "Table1.csv")
+    # Table 3: Hargreaves-Samani with the FAO-56 coefficient at the four low-latitude tropical sites (north of 9 deg S)
+    low = [c for c in CITIES if desc.abs_lat[c] < 9]
+    t3 = t2.loc[low, ["R2_HS_FAO", "MBE_HS_FAO"]].sort_values("R2_HS_FAO"); t3.to_csv(TAB / "Table3.csv")
     return t2
+
+
+def kRs_tests():
+    """Section 3.6: Spearman rho of the mean calibrated kRs with the mean daily temperature range and with distance."""
+    from scipy.stats import spearmanr
+    k = pd.read_csv(TAB / "kRs_summary.csv").set_index("city").loc[CITIES]
+    desc = pd.read_csv(TAB / "climate_descriptors.csv").set_index("city").loc[CITIES]
+    rows = []
+    for x in ("DTR_mean", "dist_coast_km", "abs_lat"):
+        r, p = spearmanr(k["mean"], desc[x]); rows.append(dict(component="kRs_mean", descriptor=x, rho=r, p=p))
+    t = pd.DataFrame(rows); t.to_csv(TAB / "kRs_tests.csv", index=False); return t
+
+
+def interannual_trend():
+    """Drift of the annual f and SS (ensemble medians) with test year, i.e. with training length (5 to 10 years)."""
+    from scipy.stats import spearmanr
+    med = pd.read_csv(TAB / "decomposition_ensemble_median.csv", dtype={"year": str})
+    yr = med[(med.design == "walkforward") & (med.year != "pooled")].copy(); yr["y"] = yr.year.astype(int)
+    rows = []
+    for c in CITIES:
+        g = yr[yr.city == c].sort_values("y")
+        for comp in ("f", "SS"):
+            r, p = spearmanr(g.y, g[comp]); rows.append(dict(city=c, component=comp, rho_year=r, p=p))
+    # across sites: annual values centred on each site's mean, pooled over the 11 sites
+    for comp in ("f", "SS"):
+        a = yr[comp] - yr.groupby("city")[comp].transform("mean")
+        r, p = spearmanr(yr.y, a)
+        rows.append(dict(city="all_sites_centred", component=comp, rho_year=r, p=p))
+    t = pd.DataFrame(rows); t.to_csv(TAB / "interannual_trend.csv", index=False); return t
+
+
+# ----------------------------------------------------------------- sensitivity: distance to the open ocean
+def _aeqd_grid(lat0, lon0, half_km, step_km=1.0):
+    """Latitude/longitude of a square grid in the azimuthal equidistant projection centred on the site (sphere,
+    R = 6371 km). Distances from the centre are exact great-circle distances; distortion is < 1% within 1,500 km."""
+    R = 6371.0
+    x = np.arange(-half_km, half_km + step_km / 2, step_km)
+    X, Y = np.meshgrid(x, x[::-1])
+    rho = np.hypot(X, Y); c = rho / R
+    p0, l0 = np.radians(lat0), np.radians(lon0)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        lat = np.arcsin(np.cos(c) * np.sin(p0) + np.where(rho > 0, Y * np.sin(c) * np.cos(p0) / rho, 0))
+        lon = l0 + np.arctan2(X * np.sin(c), rho * np.cos(p0) * np.cos(c) - Y * np.sin(p0) * np.sin(c))
+    lon = (np.degrees(lon) + 180) % 360 - 180
+    return np.degrees(lat), lon, rho
+
+
+def open_ocean_distance(radii=OPEN_OCEAN_R_KM, half_km=2000.0, step_km=1.0):
+    """Distance from each site to the OPEN ocean, i.e. excluding estuaries and coastal lagoons.
+
+    Method (same 1-km GLOBE land-sea mask as coast_distance):
+      1. ocean mask on a 1-km azimuthal equidistant grid of +/- half_km around the site;
+      2. morphological opening of the ocean with a disk of radius R (erosion then dilation, computed exactly with
+         Euclidean distance transforms): water bodies or connections narrower than 2R are removed, so estuaries,
+         lagoons and bays that reach the sea through narrow inlets are cut off;
+      3. only opened water connected to open sea (ocean at least OPEN_SEA_KM from land) is kept;
+      4. distance = great-circle distance from the site to the nearest kept cell.
+    Also written: d_mask_1km_km, the distance to the nearest ocean cell of the unmodified mask on the 1-km grid
+    (distance_to_coast.csv samples the same mask at 0.01-0.05 degrees, more coarsely farther inland), and
+    d_open_R0_km, the distance to mask water connected to the open sea without any opening.
+    """
+    from global_land_mask import globe
+    from scipy import ndimage
+    desc = pd.read_csv(TAB / "climate_descriptors.csv").set_index("city")
+    rows = []
+    for c in CITIES:
+        la, lo = float(desc.lat[c]), float(desc.lon[c])
+        LA, LO, RHO = _aeqd_grid(la, lo, half_km, step_km)
+        ocean = globe.is_ocean(LA, LO); del LA, LO
+        d_land = ndimage.distance_transform_edt(ocean) * step_km          # distance of each ocean cell to land
+        seeds = d_land >= OPEN_SEA_KM
+        row = dict(city=c, dist_coast_km=float(desc.dist_coast_km[c]), d_mask_1km_km=round(float(RHO[ocean].min()), 1))
+        for R in (0,) + tuple(radii):
+            if R == 0:
+                opened = ocean
+            else:
+                eroded = d_land > R
+                opened = ndimage.distance_transform_edt(~eroded) * step_km <= R
+            lab, _ = ndimage.label(opened, structure=np.ones((3, 3)))
+            keep = np.isin(lab, np.unique(lab[seeds & opened])) & (lab > 0)
+            if not keep.any():
+                raise RuntimeError(f"{c}: no open ocean within {half_km} km for R = {R} km")
+            row[f"d_open_R{R}_km"] = round(float(RHO[keep].min()), 1)
+        rows.append(row); print(c, row)
+    df = pd.DataFrame(rows); df.to_csv(TAB / "distance_open_ocean.csv", index=False); return df
+
+
+def sensitivity_open_ocean(n_boot=N_BOOT):
+    """Correlations of f and SS with the open-ocean distance for each opening radius (same tests as Sections 3.3-3.5)."""
+    from scipy.stats import spearmanr
+    oo = pd.read_csv(TAB / "distance_open_ocean.csv").set_index("city").loc[CITIES]
+    med = pd.read_csv(TAB / "decomposition_ensemble_median.csv", dtype={"year": str})
+    pool = med[(med.design == "walkforward") & (med.year == "pooled")].set_index("city").loc[CITIES]
+    rnd = med[med.design == "random"].set_index("city").loc[CITIES]
+    yr = med[(med.design == "walkforward") & (med.year != "pooled")]
+    cols = ["dist_coast_km"] + [f"d_open_R{R}_km" for R in OPEN_OCEAN_R_KM] + ["d_mask_1km_km"]
+    ci = dict(zip(cols, block_bootstrap([("f", oo[x].rename(x)) for x in cols], n_boot)))
+    rows = []
+    for x in cols:
+        r, p = spearmanr(pool.f, oo[x]); rs, ps = spearmanr(pool.SS, oo[x]); rr, pr = spearmanr(rnd.f, oo[x])
+        per_year = [spearmanr(g.set_index("city").loc[CITIES].f, oo[x])[0] for _, g in yr.groupby("year")]
+        rows.append(dict(distance=x, rho_f=r, p_f=p, ci_lo_f=ci[x][0], ci_hi_f=ci[x][1], rho_f_year_min=min(per_year),
+                         rho_f_year_max=max(per_year), n_years_negative=int(sum(v < 0 for v in per_year)),
+                         rho_f_random=rr, p_f_random=pr, rho_SS=rs, p_SS=ps,
+                         rho_dist_lat=spearmanr(oo[x], pd.read_csv(TAB / "climate_descriptors.csv").set_index("city").loc[CITIES].abs_lat)[0]))
+    t = pd.DataFrame(rows); t.to_csv(TAB / "sensitivity_open_ocean_tests.csv", index=False); return t
+
+
+# ----------------------------------------------------------------- sensitivity: predictor vector
+def _sens_city(city):
+    d = load(city); rows, conv, wlog = [], [], []
+    for fs_name, fs in FEAT_SENS.items():
+        allp = []
+        for Y in TEST_YEARS:
+            tr, te = d[d.year < Y], d[d.year == Y]
+            pr = pd.DataFrame({"year": Y, "obs": te[TARGET].values, "CLIM": climatology(tr).loc[te["doy"]].values})
+            models = make_models()
+            for name in ENSEMBLE:
+                m = _fit(models[name], name, _arr(tr[fs]), _arr(tr[TARGET]),
+                         dict(city=city, design="walkforward", features=fs_name, test_year=str(Y)), conv, wlog)
+                pr[name] = m.predict(_arr(te[fs]))
+            allp.append(pr)
+        allp = pd.concat(allp, ignore_index=True)
+        for Y, g in list(allp.groupby("year")) + [("pooled", allp)]:
+            for name in ENSEMBLE:
+                f, ss, r2 = _components(g, name)
+                rows.append(dict(city=city, features=fs_name, year=str(Y), model=name, f=f, SS=ss, R2=r2))
+    return pd.DataFrame(rows), None, pd.DataFrame(conv), pd.DataFrame(wlog)
+
+
+def run_sensitivity(n_jobs=2, cities=None):
+    """Walk-forward runs with the sensitivity vectors C1 (sin/cos WD2M), C2 (+ DTR) and C (both); the main vector B
+    is taken from the main run. Writes per-model results, site summaries and the key correlations."""
+    from joblib import Parallel, delayed
+    from scipy.stats import spearmanr
+    out = Parallel(n_jobs=n_jobs, verbose=5)(delayed(_sens_city)(c) for c in (cities or CITIES))
+    _write_logs(out, "ann_convergence_sensitivity.csv", "warnings_log_sensitivity.csv")
+    s = pd.concat([o[0] for o in out], ignore_index=True)
+    dec = pd.read_csv(TAB / "decomposition_all.csv", dtype={"year": str})
+    b = dec[(dec.design == "walkforward") & dec.model.isin(ENSEMBLE)].assign(features="B")[["city", "features", "year", "model", "f", "SS", "R2"]]
+    s = pd.concat([b, s], ignore_index=True); s.to_csv(TAB / "sensitivity_predictors_all.csv", index=False)
+    pool = s[s.year == "pooled"]
+    summ = pool.groupby(["features", "city"]).agg(R2_med=("R2", "median"), R2_min=("R2", "min"), R2_max=("R2", "max"),
+                                                    f=("f", "first"), SS_med=("SS", "median"), SS_min=("SS", "min"),
+                                                    SS_max=("SS", "max")).reset_index()
+    summ["city"] = pd.Categorical(summ.city, CITIES); summ = summ.sort_values(["features", "city"])
+    summ.to_csv(TAB / "sensitivity_predictors.csv", index=False)
+    desc = pd.read_csv(TAB / "climate_descriptors.csv").set_index("city").loc[CITIES]
+    yrmed = s[s.year != "pooled"].groupby(["features", "city", "year"])[["f", "SS", "R2"]].median().reset_index()
+    rows = []
+    for fs in ["B"] + list(FEAT_SENS):
+        p = summ[summ.features == fs].set_index("city").loc[CITIES]
+        for comp, col in (("f", "f"), ("SS", "SS_med"), ("R2", "R2_med")):
+            for x in ("abs_lat", "dist_coast_km", "r_phase_Kt_TOA", "anom_lag1_acf"):
+                r, pv = spearmanr(p[col], desc[x]); rows.append(dict(features=fs, component=comp, descriptor=x, rho=r, p=pv))
+        per_year = [spearmanr(g.set_index("city").loc[CITIES].SS, desc.abs_lat)[0] for _, g in yrmed[yrmed.features == fs].groupby("year")]
+        rows.append(dict(features=fs, component="SS", descriptor="abs_lat_per_year_min", rho=min(per_year), p=np.nan))
+        rows.append(dict(features=fs, component="SS", descriptor="abs_lat_per_year_max", rho=max(per_year), p=np.nan))
+        r, pv = spearmanr(p.f, p.SS_med); rows.append(dict(features=fs, component="f", descriptor="SS", rho=r, p=pv))
+    t = pd.DataFrame(rows); t.to_csv(TAB / "sensitivity_predictors_tests.csv", index=False)
+    return summ, t
 
 
 # ----------------------------------------------------------------- figures
@@ -400,8 +651,61 @@ def figures():
     fig.tight_layout(w_pad=1.5, rect=(0, 0.08, 1, 1)); fig.legend(handles=h, loc="lower center", ncol=3, frameon=False); save(fig, "Fig5")
 
 
+# ----------------------------------------------------------------- Online Resources (.xlsx)
+ESM_SHEETS = {
+    "ESM_1": [("random_split_A", "ESM_1_random_split_preliminary_predictors.csv")],
+    "ESM_2": [("results", "ESM_2_all_results.csv"), ("descriptors", "climate_descriptors.csv"),
+              ("kRs_walkforward", "kRs_calibrated_walkforward.csv"), ("tests", "decomposition_tests.csv"),
+              ("kRs_tests", "kRs_tests.csv"), ("interannual_trend", "interannual_trend.csv"),
+              ("ann_convergence", "ann_convergence.csv"), ("open_ocean_distance", "distance_open_ocean.csv"),
+              ("open_ocean_tests", "sensitivity_open_ocean_tests.csv"), ("sens_predictors", "sensitivity_predictors.csv"),
+              ("sens_predictors_tests", "sensitivity_predictors_tests.csv"), ("sens_predictors_all", "sensitivity_predictors_all.csv")],
+}
+
+
+def _normalize_zip(path, stamp=(2026, 12, 10, 0, 0, 0)):
+    """Rewrite an .xlsx with fixed member timestamps and a fixed docProps 'modified' date (openpyxl sets it
+    to the time of saving) so that identical content gives identical bytes."""
+    import re, zipfile
+    iso = "%04d-%02d-%02dT%02d:%02d:%02dZ" % stamp
+    with zipfile.ZipFile(path) as z:
+        items = [(i.filename, z.read(i.filename)) for i in z.infolist()]
+    items = [(n, re.sub(rb"(<dcterms:modified[^>]*>)[^<]*(<)", rb"\g<1>" + iso.encode() + rb"\g<2>", d) if n == "docProps/core.xml" else d)
+             for n, d in items]
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in items:
+            zi = zipfile.ZipInfo(name, stamp); zi.compress_type = zipfile.ZIP_DEFLATED; z.writestr(zi, data)
+
+
+def esm():
+    """Write Online Resources 1-2 (ESM_1.xlsx, ESM_2.xlsx): an 'About' sheet from metadata/esm_about.json
+    followed by one sheet per result table (values as in the CSV files)."""
+    import json, datetime
+    from openpyxl import Workbook
+    meta = json.loads((META / "esm_about.json").read_text(encoding="utf-8"))
+    ESM.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.datetime(2026, 12, 10)
+    for name, sheets in ESM_SHEETS.items():
+        wb = Workbook(); ab = wb.active; ab.title = "About"
+        ab.append(["Field", "Value"])
+        for k in ("Article", "Status", "Authors", "Corresponding author"):
+            ab.append([k, meta[k]])
+        ab.append(["Content", meta["Content"][name]])
+        for title, csv in sheets:
+            df = pd.read_csv(TAB / csv, dtype={"year": str} if "year" in pd.read_csv(TAB / csv, nrows=0).columns else None)
+            ws = wb.create_sheet(title); ws.append(list(df.columns))
+            for r in df.itertuples(index=False):
+                ws.append([None if (isinstance(v, float) and np.isnan(v)) else (v.item() if hasattr(v, "item") else v) for v in r])
+        wb.properties.creator = meta["Corresponding author"].split(",")[0]
+        wb.properties.created = wb.properties.modified = stamp
+        wb.save(ESM / f"{name}.xlsx"); _normalize_zip(ESM / f"{name}.xlsx")
+    return sorted(p.name for p in ESM.glob("*.xlsx"))
+
+
 def run_all(n_jobs=2):
-    run_models(n_jobs=n_jobs); coast_distance(); descriptors(); decomposition(); t2 = tables(); figures()
+    run_models(n_jobs=n_jobs); coast_distance(); descriptors(); decomposition(); t2 = tables()
+    kRs_tests(); interannual_trend(); open_ocean_distance(); sensitivity_open_ocean(); run_sensitivity(n_jobs=n_jobs)
+    figures(); esm()
     return t2
 
 

@@ -1,53 +1,49 @@
 {
-  "title": "Code and data for: Maritime exposure and latitude control different components of daily solar irradiance predictability across Brazil",
+  "title": "Code and data for: Seasonal and synoptic components of daily solar irradiation predictability across Brazil: the roles of cloudiness seasonality, maritime exposure and latitude",
+  "version": "1.1.0",
   "upload_type": "software",
-  "description": "<p>Python pipeline, NASA POWER daily data (2013–2023, eleven Brazilian state capitals) and result tables supporting the article submitted to Theoretical and Applied Climatology. A single notebook reproduces all tables and figures: six regression models (RF, GBT, SVM, ANN, MARS, CART), walk-forward validation (test years 2018–2023), climatology and Hargreaves–Samani references, and the seasonal–synoptic decomposition of explained variance.</p><p>Funding: National Council for Scientific and Technological Development (CNPq), Brazil, Grant 401718/2023-9 (CNPq/MCTI Call No. 10/2023, Category A, Emerging Groups). Data: NASA Langley Research Center POWER Project.</p>",
+  "description": "<p>Python pipeline, NASA POWER daily data (2013–2023, eleven Brazilian state capitals) and result tables supporting a manuscript submitted for publication. A single notebook reproduces every table, figure and Online Resource of the article: six regression models (RF, GBT, SVM, ANN, MARS, CART), walk-forward validation (test years 2018–2023), climatology and Hargreaves–Samani references, the seasonal–synoptic decomposition of explained variance, block-bootstrap intervals over calendar test years, and sensitivity analyses (distance to the open ocean; predictor vectors with circular wind direction and daily temperature range).</p><p>Version 1.1.0: block bootstrap by calendar year; logging of fit warnings and ANN convergence; scripted Tables 1 and 3, Section 3.6 statistics and Online Resources (.xlsx); sensitivity analyses; POWER series as retrieved on 10 December 2026 (identical to the analysis files); Köppen classes from the Alvares et al. (2013) map; authorship and title of the submitted manuscript. See CHANGELOG.md.</p><p>Funding: National Council for Scientific and Technological Development (CNPq), Brazil, Grant 401718/2023-9 (CNPq/MCTI Call No. 10/2023, Category A, Emerging Groups). Data: NASA Langley Research Center POWER Project.</p>",
   "creators": [
     {
       "name": "Caneppele, Fernando de Lima",
-      "affiliation": "University of São Paulo (USP), FZEA, Pirassununga, Brazil",
+      "affiliation": "Department of Biosystems Engineering, School of Animal Science and Food Engineering (FZEA), University of São Paulo (USP), Pirassununga, SP, Brazil",
       "orcid": "0000-0003-4498-8682"
     },
     {
       "name": "Tieghi, Camila Piacitelli",
-      "affiliation": "Faculty of Technology of Botucatu (FATEC Botucatu), Brazil",
+      "affiliation": "Faculty of Technology of Botucatu (FATEC Botucatu), Botucatu, SP, Brazil",
       "orcid": "0000-0001-8060-5373"
     },
     {
-      "name": "Almeida, Carlos Frederico Meschini",
-      "affiliation": "Polytechnic School (Poli), University of São Paulo (USP), São Paulo, Brazil",
-      "orcid": "0000-0002-4925-7531"
-    },
-    {
       "name": "Nogueira, Carlos Eduardo Camargo",
-      "affiliation": "Western Paraná State University (UNIOESTE), Cascavel, Brazil",
+      "affiliation": "Western Paraná State University (UNIOESTE), Cascavel, PR, Brazil",
       "orcid": "0000-0003-3886-9118"
     },
     {
       "name": "Siqueira, Jair Antonio Cruz",
-      "affiliation": "Western Paraná State University (UNIOESTE), Cascavel, Brazil",
+      "affiliation": "Western Paraná State University (UNIOESTE), Cascavel, PR, Brazil",
       "orcid": "0000-0002-8140-444X"
     },
     {
       "name": "Frigo, Murilo Miceno",
-      "affiliation": "Federal Institute of Mato Grosso do Sul (IFMS), Três Lagoas, Brazil",
+      "affiliation": "Federal Institute of Mato Grosso do Sul (IFMS), Três Lagoas Campus, Três Lagoas, MS, Brazil",
       "orcid": "0000-0002-2499-7592"
     },
     {
-      "name": "Malagueta, Diego Cunha",
-      "affiliation": "Federal University of Rio de Janeiro (UFRJ), Macaé, Brazil",
-      "orcid": "0000-0001-8352-7462"
+      "name": "Díaz-Martínez, Juan-Gabino",
+      "affiliation": "School of Engineering and Sciences, Tecnológico de Monterrey, Tampico, Mexico",
+      "orcid": "0009-0007-8693-0784"
     },
     {
-      "name": "Godinho, Emmanuel Zullo",
-      "affiliation": "University of São Paulo (USP), FZEA, Pirassununga, Brazil",
-      "orcid": "0000-0001-5281-6608"
+      "name": "Alvarez, Jorge",
+      "affiliation": "School of Engineering and Sciences, Tecnológico de Monterrey, Tampico, Mexico",
+      "orcid": "0000-0002-2782-6684"
     }
   ],
   "license": "MIT",
   "access_right": "open",
   "keywords": [
-    "solar irradiance",
+    "solar irradiation",
     "predictability",
     "NASA POWER",
     "machine learning",
