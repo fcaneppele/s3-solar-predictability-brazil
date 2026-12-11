@@ -9,7 +9,7 @@ from libc.math cimport log
 from libc.math cimport abs
 cimport cython
 cdef FLOAT_t ZERO_TOL = 1e-16
-from _types import FLOAT
+from _types import FLOAT, INT
 import numpy as np
 import sys
 import six
@@ -327,7 +327,7 @@ cdef class BasisFunction:
                     break
 
         # Create result array and return
-        result = np.empty(shape=count, dtype=int)
+        result = np.empty(shape=count, dtype=INT)
         j = 0
         for i in range(m):
             if workspace[i]:

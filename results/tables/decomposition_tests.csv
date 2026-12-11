@@ -1,7 +1,7 @@
 design,component,descriptor,rho,p,ci_lo,ci_hi
 walkforward,f,abs_lat,0.10909090909090911,0.7495085962341482,,
 walkforward,f,dist_coast_km,-0.7156264473321344,0.013275877464573007,,
-walkforward,f,r_phase_Kt_TOA,0.8727272727272729,0.00045461505140964044,,
+walkforward,f,r_phase_Kt_TOA,0.8727272727272729,0.0004546150514096404,,
 walkforward,f,anom_lag1_acf,-0.45454545454545453,0.16014543725525882,,
 walkforward,f,maritime_vs_continental_MWU,,0.006060606060606061,,
 walkforward,SS,abs_lat,0.9272727272727275,3.973774256558543e-05,,
@@ -10,7 +10,7 @@ walkforward,SS,r_phase_Kt_TOA,-0.06363636363636364,0.8525390725425217,,
 walkforward,SS,anom_lag1_acf,0.6454545454545455,0.03196279932801745,,
 walkforward,SS,maritime_vs_continental_MWU,,0.4121212121212121,,
 walkforward,R2,abs_lat,0.7272727272727273,0.011204967253592057,,
-walkforward,R2,dist_coast_km,-0.45873490213598356,0.15584295562968314,,
+walkforward,R2,dist_coast_km,-0.45873490213598356,0.1558429556296831,,
 walkforward,R2,r_phase_Kt_TOA,0.4272727272727273,0.189943724965427,,
 walkforward,R2,anom_lag1_acf,0.18181818181818182,0.5926152128455,,
 walkforward,R2,maritime_vs_continental_MWU,,0.024242424242424242,,
@@ -44,7 +44,8 @@ walkforward_2023,f,dist_coast_km,-0.6881023532039754,,,
 walkforward_2023,SS,abs_lat,0.9454545454545454,,,
 walkforward_2023,f,abs_lat,-0.05454545454545456,,,
 walkforward_2023,SS,dist_coast_km,-0.20184335693983277,,,
-walkforward_bootstrap,f,abs_lat,,,-0.018181818181818184,0.16363636363636366
-walkforward_bootstrap,f,dist_coast_km,,,-0.7706746355884524,-0.46768023272763654
-walkforward_bootstrap,SS,abs_lat,,,0.8545454545454546,0.9636363636363637
-walkforward_bootstrap,SS,dist_coast_km,,,-0.1834939608543934,0.10092167846991638
+walkforward_bootstrap,f,abs_lat,,,-0.03636363636363637,0.17272727272727276
+walkforward_bootstrap,f,dist_coast_km,,,-0.7890240316738918,-0.4954336943068623
+walkforward_bootstrap,SS,abs_lat,,,0.8454545454545455,0.9636363636363637
+walkforward_bootstrap,SS,dist_coast_km,,,-0.15596986672623442,0.1103257439637028
+walkforward_bootstrap,f,r_phase_Kt_TOA,,,0.8090909090909091,0.9002272727272715
