@@ -1,7 +1,7 @@
 cff-version: 1.2.0
 message: "If you use this code or data, please cite the article and this software record."
 title: "Code and data for: Seasonal and synoptic components of daily solar irradiation predictability across Brazil: the roles of cloudiness seasonality, maritime exposure and latitude"
-version: 1.1.0
+version: 1.1.1
 date-released: 2026-12-10
 license: MIT
 repository-code: "https://github.com/fcaneppele/s3-solar-predictability-brazil"
