@@ -33,7 +33,7 @@ results/esm/                  Online Resources 1–2 (ESM_1.xlsx, ESM_2.xlsx)
 
 **Locally (Python 3.10):**
 ```bash
-pip install -r requirements.txt          # exact versions used for v1.1.0: requirements-lock.txt
+pip install -r requirements.txt          # exact versions used for v1.1.1: requirements-lock.txt
 cd vendor/py-earth && python setup.py build_ext --inplace --cythonize && cd ../..
 # Windows with MinGW-w64 gcc instead of MSVC:
 #   python setup.py build_ext --inplace --cythonize --compiler=mingw32 --define MS_WIN64
@@ -42,7 +42,7 @@ jupyter notebook notebooks/S3_pipeline.ipynb      # or: python src/s3pipe.py
 
 **What the notebook produces.** Every table of the article (`Table1.csv`, `Table2.csv`, `Table3.csv`), every figure, both Online Resources (`results/esm/`), and every statistic quoted in the text, including the Hargreaves–Samani correlations of Section 3.6 (`kRs_tests.csv`), the block-bootstrap intervals (`decomposition_tests.csv`), the drift with test year (`interannual_trend.csv`), the ANN convergence log (`ann_convergence.csv`) and the sensitivity analyses (`distance_open_ocean.csv`, `sensitivity_open_ocean_tests.csv`, `sensitivity_predictors*.csv`).
 
-**Reproducibility across machines.** RF, GBT, SVM, ANN, CART and the reference estimates are reproducible to about 1e-13. MARS (py-earth) is not bit-reproducible across CPUs: its greedy forward pass reacts to the last bits of the BLAS/LAPACK kernels, so the selected basis functions, and therefore the MARS estimates, can change with the machine (see `CHANGELOG.md`, v1.1.0). The ensemble medians and the between-site statistics change at most in the second decimal.
+**Reproducibility across machines.** RF, GBT, SVM, ANN, CART and the reference estimates are reproducible to about 1e-13. MARS (py-earth) is not bit-reproducible across CPUs: its greedy forward pass reacts to the last bits of the BLAS/LAPACK kernels, so the selected basis functions, and therefore the MARS estimates, can change with the machine (see `CHANGELOG.md`, v1.1.0, and its correction in v1.1.1). The ensemble medians and the between-site statistics change at most in the second decimal.
 
 ## Data
 Columns of `data/raw/*.csv` (daily values, POWER parameter names):

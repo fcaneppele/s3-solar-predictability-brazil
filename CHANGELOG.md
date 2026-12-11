@@ -1,9 +1,18 @@
 # Changelog
 
-## Unreleased
+## v1.1.1 — 2026-12 (accompanies the manuscript submitted for publication)
 
-### Corrections
-- v1.1.0, Environment: the statement that tests across four OpenBLAS kernels "changed no value reported in the paper" is imprecise. Across the computing environments tested, the median inter-model range of R² varies within 0.054–0.055 (0.05 or 0.06 at two decimals). Every other reported value is unchanged, except the Belo Horizonte lower R² bound in Table 2 (0.44 → 0.43 relative to v1.0.0). No code, data or result file is affected.
+### Fixed
+- `coast_distance()`: v1.0.0–v1.1.0 searched square latitude–longitude windows of ±3°, ±8° and ±25° around each site (sampled at 0.01°, 0.02° and 0.05°) and stopped at the first window that contained any ocean pixel. For Manaus the ±8° window contained ocean only near its corner, at 1,242 km, while the nearest ocean pixel of the mask, at 1,003 km, lies just outside that window; the function therefore returned 1,242 km. Distances are now computed on the 1-km azimuthal equidistant grid already used by `open_ocean_distance()` (±2,000 km around each site), which returns the true minimum. Changes in `distance_to_coast.csv`: Manaus 1,241.7 → 1,003.0 km; Cuiabá 1,342.1 → 1,332.4 km (coarse 0.05° sampling); all other sites by 0.7 km or less. The maritime/continental classes are unchanged (maritime ≤ 55.0 km, continental ≥ 319.1 km).
+- Effect on the reported statistics (all others, including every model metric, Table 2, Table 3 and the Mann–Whitney tests, are unchanged): Spearman ρ between the seasonal share f and distance −0.716 → −0.688 (p 0.013 → 0.019; block-bootstrap 95% interval −0.79 to −0.50 → −0.74 to −0.47; per-year range −0.38 to −0.71 → −0.35 to −0.68, negative in all six test years; random split −0.734 → −0.706, p 0.010 → 0.015); SS against distance −0.037 → −0.005 (p 0.91 → 0.99; per-year |ρ| ≤ 0.22); R² against distance −0.459 → −0.415; distance against latitude −0.009 → 0.018; kRs against distance p 0.063 → 0.062 (ρ −0.58); SS against distance with the expanded predictor set C −0.11 → −0.08. Fig. 4a and the distance column of Table 1 change accordingly.
+- `distance_open_ocean.csv`: the column `d_mask_1km_km` is removed because it now equals `dist_coast_km` (checked by an assertion). The open-ocean distances and `sensitivity_open_ocean_tests.csv` rows R5–R40 are unchanged.
+
+### Added
+- Online Resource 2 (`results/esm/ESM_2.xlsx`) includes the convergence log of the 198 ANN fits of the predictor sensitivity analysis (sheet `ann_convergence_sens`).
+
+### Corrections to the v1.1.0 notes
+- Environment: the statement that tests across four OpenBLAS kernels "changed no value reported in the paper" is imprecise. Across the computing environments tested, the median inter-model range of R² varies within 0.054–0.055 (0.05 or 0.06 at two decimals). Every other value reported in the paper is unchanged, except the Belo Horizonte lower R² bound in Table 2 (0.44 → 0.43 relative to v1.0.0).
+- Analysis: the v1.1.0 note attributed the Manaus difference (1,242 km against 1,003 km) to the 0.01–0.05° sampling of the mask. The cause was the window stopping rule described above; the sampling accounts only for the Cuiabá difference and changes below 1 km.
 
 ## v1.1.0 — 2026-12 (accompanies the manuscript submitted for publication)
 

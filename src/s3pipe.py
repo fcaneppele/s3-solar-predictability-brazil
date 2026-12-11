@@ -205,18 +205,21 @@ def run_models(n_jobs=2, cities=None):
 
 
 # ----------------------------------------------------------------- climatology
-def coast_distance():
+def coast_distance(half_km=2000.0, step_km=1.0):
+    """Great-circle distance from each site to the nearest ocean cell of the GLOBE land-sea mask (global-land-mask),
+    evaluated on a 1-km azimuthal equidistant grid of +/- half_km centred on the site (_aeqd_grid; the same grid as
+    open_ocean_distance). Fixed in v1.1.1: v1.0.0-v1.1.0 searched growing square latitude-longitude windows and
+    stopped at the first window containing any ocean, which for Manaus returned a window-corner coast at 1,242 km
+    instead of the nearest coast at 1,003 km."""
     from global_land_mask import globe
     rows = []
     for c in CITIES:
         d = load(c); la, lo = float(d.lat[0]), float(d.lon[0])
-        for span, step in [(3, 0.01), (8, 0.02), (25, 0.05)]:
-            LA, LO = np.meshgrid(np.arange(la - span, la + span, step), np.arange(lo - span, lo + span, step), indexing="ij")
-            oc = globe.is_ocean(LA, LO)
-            if oc.any():
-                p1, p2 = np.radians(la), np.radians(LA[oc]); dl = np.radians(LO[oc] - lo)
-                dist = 2 * 6371.0 * np.arcsin(np.sqrt(np.sin((p2 - p1) / 2) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(dl / 2) ** 2))
-                rows.append(dict(city=c, lat=la, lon=lo, dist_coast_km=round(float(dist.min()), 1))); break
+        LA, LO, RHO = _aeqd_grid(la, lo, half_km, step_km)
+        ocean = globe.is_ocean(LA, LO)
+        if not ocean.any():
+            raise RuntimeError(f"{c}: no ocean within {half_km} km")
+        rows.append(dict(city=c, lat=la, lon=lo, dist_coast_km=round(float(RHO[ocean].min()), 1)))
     df = pd.DataFrame(rows); df.to_csv(TAB / "distance_to_coast.csv", index=False); return df
 
 
@@ -413,16 +416,15 @@ def _aeqd_grid(lat0, lon0, half_km, step_km=1.0):
 def open_ocean_distance(radii=OPEN_OCEAN_R_KM, half_km=2000.0, step_km=1.0):
     """Distance from each site to the OPEN ocean, i.e. excluding estuaries and coastal lagoons.
 
-    Method (same 1-km GLOBE land-sea mask as coast_distance):
+    Method (same 1-km grid and GLOBE land-sea mask as coast_distance):
       1. ocean mask on a 1-km azimuthal equidistant grid of +/- half_km around the site;
       2. morphological opening of the ocean with a disk of radius R (erosion then dilation, computed exactly with
          Euclidean distance transforms): water bodies or connections narrower than 2R are removed, so estuaries,
          lagoons and bays that reach the sea through narrow inlets are cut off;
       3. only opened water connected to open sea (ocean at least OPEN_SEA_KM from land) is kept;
       4. distance = great-circle distance from the site to the nearest kept cell.
-    Also written: d_mask_1km_km, the distance to the nearest ocean cell of the unmodified mask on the 1-km grid
-    (distance_to_coast.csv samples the same mask at 0.01-0.05 degrees, more coarsely farther inland), and
-    d_open_R0_km, the distance to mask water connected to the open sea without any opening.
+    Also written: d_open_R0_km, the distance to mask water connected to the open sea without any opening
+    (dist_coast_km, from coast_distance, uses all mask water).
     """
     from global_land_mask import globe
     from scipy import ndimage
@@ -434,7 +436,8 @@ def open_ocean_distance(radii=OPEN_OCEAN_R_KM, half_km=2000.0, step_km=1.0):
         ocean = globe.is_ocean(LA, LO); del LA, LO
         d_land = ndimage.distance_transform_edt(ocean) * step_km          # distance of each ocean cell to land
         seeds = d_land >= OPEN_SEA_KM
-        row = dict(city=c, dist_coast_km=float(desc.dist_coast_km[c]), d_mask_1km_km=round(float(RHO[ocean].min()), 1))
+        row = dict(city=c, dist_coast_km=float(desc.dist_coast_km[c]))
+        assert abs(row["dist_coast_km"] - round(float(RHO[ocean].min()), 1)) < 0.05, (c, "coast_distance mismatch")
         for R in (0,) + tuple(radii):
             if R == 0:
                 opened = ocean
@@ -458,7 +461,7 @@ def sensitivity_open_ocean(n_boot=N_BOOT):
     pool = med[(med.design == "walkforward") & (med.year == "pooled")].set_index("city").loc[CITIES]
     rnd = med[med.design == "random"].set_index("city").loc[CITIES]
     yr = med[(med.design == "walkforward") & (med.year != "pooled")]
-    cols = ["dist_coast_km"] + [f"d_open_R{R}_km" for R in OPEN_OCEAN_R_KM] + ["d_mask_1km_km"]
+    cols = ["dist_coast_km"] + [f"d_open_R{R}_km" for R in OPEN_OCEAN_R_KM]
     ci = dict(zip(cols, block_bootstrap([("f", oo[x].rename(x)) for x in cols], n_boot)))
     rows = []
     for x in cols:
@@ -657,7 +660,8 @@ ESM_SHEETS = {
     "ESM_2": [("results", "ESM_2_all_results.csv"), ("descriptors", "climate_descriptors.csv"),
               ("kRs_walkforward", "kRs_calibrated_walkforward.csv"), ("tests", "decomposition_tests.csv"),
               ("kRs_tests", "kRs_tests.csv"), ("interannual_trend", "interannual_trend.csv"),
-              ("ann_convergence", "ann_convergence.csv"), ("open_ocean_distance", "distance_open_ocean.csv"),
+              ("ann_convergence", "ann_convergence.csv"), ("ann_convergence_sens", "ann_convergence_sensitivity.csv"),
+              ("open_ocean_distance", "distance_open_ocean.csv"),
               ("open_ocean_tests", "sensitivity_open_ocean_tests.csv"), ("sens_predictors", "sensitivity_predictors.csv"),
               ("sens_predictors_tests", "sensitivity_predictors_tests.csv"), ("sens_predictors_all", "sensitivity_predictors_all.csv")],
 }
