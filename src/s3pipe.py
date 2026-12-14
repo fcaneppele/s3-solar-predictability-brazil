@@ -638,10 +638,10 @@ def figures(check=None):
             ax.errorbar(t2.R2_med[c], y, xerr=[[t2.R2_med[c] - t2.R2_min[c]], [t2.R2_max[c] - t2.R2_med[c]]], fmt="none", ecolor=INK, elinewidth=0.6, capsize=1.5)
             ax.text(t2.R2_max[c] + 0.015, y, f"{t2.R2_med[c]:.2f}", va="center", color=INK)
             yt.append(y); yl.append(NAME[c]); y += 1
-        ax.text(0.0, y - 0.25, label, color=COL[label == LAB[True]], fontweight="bold", va="bottom", ha="left")
+        ax.text(0.02, y - 0.25, label, color=COL[label == LAB[True]], fontweight="bold", va="bottom", ha="left")
         y += 0.9
     ax.set_yticks(yt); ax.set_yticklabels(yl); ax.set_ylim(-0.6, y - 0.2)
-    ax.set_xlim(0, 0.9); ax.set_xlabel("Explained variance $R$² (walk-forward, 2018–2023)")
+    ax.set_xlim(0, 0.9); ax.set_xlabel("Explained variance $R$²\n(walk-forward, 2018–2023)")
     fig.legend(handles=[Patch(fc="#4a4a4a", label="Seasonal share $f$"),
                         Patch(fc="#bdbdbd", hatch="////", ec="white", label="Synoptic contribution $SS\\,(1-f)$")],
                loc="outside lower center", ncol=1, frameon=False)
@@ -658,16 +658,16 @@ def figures(check=None):
     # site-code offsets in points (default: 3, 2), chosen so that no code touches a marker or another code
     offs = {("a", "Manaus"): (-6, 6), ("a", "Brasilia"): (-21, -4), ("a", "Cuiaba"): (-2, -11), ("a", "Belo_Horizonte"): (-8, 5),
             ("a", "Porto_Alegre"): (-21, -2),
-            ("b", "Cuiaba"): (-11, -13), ("b", "Brasilia"): (6, -13), ("b", "Manaus"): (5, -3), ("b", "Rio_de_Janeiro"): (3, 4),
-            ("b", "Belo_Horizonte"): (-23, 0),
-            ("c", "Belem"): (-10, 8), ("c", "Manaus"): (3, -10), ("c", "Fortaleza"): (5, -2), ("c", "Cuiaba"): (3, -10)}
+            ("b", "Cuiaba"): (-11, -13), ("b", "Brasilia"): (8, -13), ("b", "Manaus"): (5, -3), ("b", "Rio_de_Janeiro"): (3, 4),
+            ("b", "Belo_Horizonte"): (-20, 3), ("b", "Curitiba"): (4, -10), ("b", "Sao_Paulo"): (-21, 3),
+            ("c", "Belem"): (-19, -3), ("c", "Brasilia"): (-20, 2), ("c", "Manaus"): (3, -10), ("c", "Fortaleza"): (5, -2), ("c", "Cuiaba"): (3, -10)}
     for ax, (comp, xv, xn, xl, ylab), lab in zip(axes, panels, "abc"):
         yv = t2.f if comp == "f" else t2.SS_med
         for c in CITIES:
             ax.plot(xv[c], yv[c], MK[mar[c]], color=COL[mar[c]], ms=5, mec="white", mew=0.5)
             ax.annotate(CODE[c], (xv[c], yv[c]), xytext=offs.get((lab, c), (3, 2)), textcoords="offset points", color=INK)
         rho, p = spearmanr(yv.loc[CITIES], xv.loc[CITIES])
-        txt = f"ρ = {num(rho)} (p = {p:.3f})" if p >= 0.001 else f"ρ = {num(rho)} (p < 0.001)"
+        txt = f"$\\rho$ = {num(rho)} ($p$ = {p:.3f})" if p >= 0.001 else f"$\\rho$ = {num(rho)} ($p$ < 0.001)"
         b = ci(comp, xn)
         if b: txt += f"\n95% CI [{num(b[0])}, {num(b[1])}]"
         if lab == "a": ax.text(0.98, 0.98, txt, transform=ax.transAxes, va="top", ha="right")
@@ -675,7 +675,7 @@ def figures(check=None):
         ax.set_xlabel(xl); ax.set_ylabel(ylab); panel(ax, lab)
         if xn == "dist_coast_km":
             ax.set_xticks(np.log10(np.array([0, 10, 100, 1000]) + 1)); ax.set_xticklabels(["0", "10", "100", "1000"])
-        ax.margins(x=0.08, y=0.12)
+        ax.margins(**{"a": dict(x=0.08, y=0.12), "b": dict(x=0.23, y=0.20), "c": dict(x=0.26, y=0.12)}[lab])  # room for site codes inside the axes
     fig.legend(handles=exp_handles(), loc="outside lower center", ncol=2, frameon=False); save(fig, "Fig4")
 
     # Fig 5: interannual distribution, 174 mm wide
@@ -685,7 +685,11 @@ def figures(check=None):
             v = ym[ym.city == c][comp].values
             ax.plot(np.full(len(v), i) + np.linspace(-0.18, 0.18, len(v)), v, "o", color="#9a9a9a", ms=2.5, mew=0)
             ax.plot(i, np.median(v), MK[mar[c]], color=COL[mar[c]], ms=6, mec="white", mew=0.6, zorder=3)
-        ax.axhline(0, color="#cccccc", lw=0.4); ax.set_xticks(range(len(order))); ax.set_xticklabels([CODE[c] for c in order])
+        ax.axhline(0, color="#cccccc", lw=0.4)
+        # site codes in two rows (every other site on a longer minor tick), so that no two codes touch at 174 mm
+        ax.set_xticks(range(0, len(order), 2)); ax.set_xticklabels([CODE[c] for c in order[0::2]])
+        ax.set_xticks(range(1, len(order), 2), minor=True); ax.set_xticklabels([CODE[c] for c in order[1::2]], minor=True)
+        ax.tick_params(axis="x", which="minor", length=14, width=0.5, labelsize=FS)
         ax.set_xlabel("Site (ordered by latitude, north to south)"); ax.set_ylabel(ylab); panel(ax, lab)
     h = [Line2D([], [], marker="o", ls="", color="#9a9a9a", ms=3, label="Single test year"),
          Line2D([], [], marker="o", ls="", color=COL[True], ms=5, label="Median, maritime-exposed"),

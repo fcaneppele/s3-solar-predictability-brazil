@@ -33,7 +33,7 @@ results/esm/                  Online Resources 1–2 (ESM_1.xlsx, ESM_2.xlsx)
 
 **Locally (Python 3.10):**
 ```bash
-pip install -r requirements.txt          # exact versions used for v1.1.1 and v1.1.2: requirements-lock.txt
+pip install -r requirements.txt          # exact versions used for v1.1.1 to v1.1.3: requirements-lock.txt
 cd vendor/py-earth && python setup.py build_ext --inplace --cythonize && cd ../..
 # Windows with MinGW-w64 gcc instead of MSVC:
 #   python setup.py build_ext --inplace --cythonize --compiler=mingw32 --define MS_WIN64
