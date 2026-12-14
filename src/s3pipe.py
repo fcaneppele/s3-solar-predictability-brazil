@@ -530,18 +530,32 @@ def run_sensitivity(n_jobs=2, cities=None):
 
 
 # ----------------------------------------------------------------- figures
-def figures():
+def figures(check=None):
+    """Figures 1-5 in the journal format: exact widths of 84 or 174 mm, Arial lettering of 8 pt (panel labels 9 pt),
+    RGB TIFF (600 dpi, LZW, no alpha channel), EPS and PDF with a fixed creation date, PNG preview (200 dpi).
+    `check`, if given, is called with each finished figure before saving (used to test lettering and overlaps)."""
+    import io
     import matplotlib; matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.lines import Line2D
     from matplotlib.patches import Patch
+    from PIL import Image
     from scipy.stats import spearmanr
+    os.environ["SOURCE_DATE_EPOCH"] = "1797206400"  # 2026-12-14 00:00 UTC: fixed EPS/PDF creation date
     MM = 1 / 25.4
+    FS, FS_PANEL = 8, 9
+    plt.rcdefaults()  # same starting point in a notebook kernel (inline backend) and in a plain interpreter
     plt.rcParams.update({"font.family": "sans-serif", "font.sans-serif": ["Arial", "Liberation Sans", "DejaVu Sans"],
-                         "font.size": 8, "axes.titlesize": 8, "axes.labelsize": 8, "xtick.labelsize": 7, "ytick.labelsize": 7,
-                         "legend.fontsize": 7, "axes.linewidth": 0.5, "xtick.major.width": 0.5, "ytick.major.width": 0.5,
-                         "axes.spines.top": False, "axes.spines.right": False, "ps.fonttype": 42, "pdf.fonttype": 42})
-    COL = {True: "#1f5fa8", False: "#c2571a"}; MK = {True: "o", False: "^"}; INK, MUTED = "#222222", "#6b6b6b"
+                         "mathtext.fontset": "custom", "mathtext.rm": "Arial", "mathtext.it": "Arial:italic",
+                         "mathtext.bf": "Arial:bold", "mathtext.fallback": "cm",
+                         "font.size": FS, "axes.titlesize": FS, "axes.labelsize": FS, "xtick.labelsize": FS, "ytick.labelsize": FS,
+                         "legend.fontsize": FS, "axes.linewidth": 0.5, "xtick.major.width": 0.5, "ytick.major.width": 0.5,
+                         "axes.spines.top": False, "axes.spines.right": False, "axes.unicode_minus": True,
+                         "ps.fonttype": 42, "pdf.fonttype": 42, "savefig.facecolor": "white", "figure.facecolor": "white"})
+    COL = {True: "#1f5fa8", False: "#b8501a"}; MK = {True: "o", False: "^"}; INK, MUTED = "#222222", "#444444"
+    LAB = {True: "Maritime-exposed", False: "Continental"}
+    RPH = r"$r_{\mathrm{phase}}$"; KT = r"$K_{\mathrm{T}}$"
+    num = lambda v, fmt="+.2f": format(v, fmt).replace("-", "−")
     desc = pd.read_csv(TAB / "climate_descriptors.csv").set_index("city"); mar = desc.maritime.astype(bool)
     t2 = pd.read_csv(TAB / "Table2.csv", index_col=0)
     tests = pd.read_csv(TAB / "decomposition_tests.csv")
@@ -549,37 +563,53 @@ def figures():
     ym = med[(med.design == "walkforward") & (med.year != "pooled")]
 
     def save(fig, name):
-        for ext in ("tif", "eps", "pdf", "png"):
-            kw = {"pil_kwargs": {"compression": "tiff_lzw"}, "dpi": 600} if ext == "tif" else ({"dpi": 200} if ext == "png" else {})
-            fig.savefig(FIG / f"{name}.{ext}", bbox_inches="tight", **kw)
+        fig.canvas.draw()  # one constrained-layout pass, then freeze it: later draws (checks, each savefig) keep
+        fig.set_layout_engine("none")  # the same axes positions, so every caller gets identical files
+        if check is not None:
+            check(fig, name)
+        for ext in ("eps", "pdf"):
+            fig.savefig(FIG / f"{name}.{ext}")
+        for ext, dpi in (("tif", 600), ("png", 200)):
+            buf = io.BytesIO(); fig.savefig(buf, format="png", dpi=dpi); buf.seek(0)
+            im = Image.open(buf); bg = Image.new("RGB", im.size, (255, 255, 255)); bg.paste(im, mask=im.getchannel("A"))
+            if ext == "tif":
+                bg.save(FIG / f"{name}.tif", compression="tiff_lzw", dpi=(dpi, dpi))
+            else:
+                bg.save(FIG / f"{name}.png", dpi=(dpi, dpi), optimize=False)
         plt.close(fig)
 
-    def exp_handles():
-        return [Line2D([], [], marker="o", ls="", color=COL[True], ms=5, label="Maritime-exposed"),
-                Line2D([], [], marker="^", ls="", color=COL[False], ms=5, label="Continental")]
+    def exp_handles(ms=5):
+        return [Line2D([], [], marker=MK[m], ls="", color=COL[m], ms=ms, label=LAB[m]) for m in (True, False)]
 
-    # Fig 1
+    def panel(ax, lab):
+        ax.set_title(f"({lab})", loc="left", fontsize=FS_PANEL)
+
+    # Fig 1: map, 84 mm wide
     from global_land_mask import globe
     lon = np.arange(-76, -30, 0.05); lat = np.arange(-36, 7, 0.05); LO, LA = np.meshgrid(lon, lat); land = globe.is_land(LA, LO)
-    fig, ax = plt.subplots(figsize=(84 * MM, 84 * MM))
+    fig, ax = plt.subplots(figsize=(84 * MM, 77 * MM), layout="constrained")
     ax.imshow(np.where(land, 1, 0), extent=[lon[0], lon[-1], lat[0], lat[-1]], origin="lower",
               cmap=matplotlib.colors.ListedColormap(["#ffffff", "#e3e3e0"]), interpolation="nearest")
     ax.contour(LO, LA, land.astype(float), levels=[0.5], colors="#9a9a9a", linewidths=0.3)
-    ax.axhline(-23.44, color=MUTED, lw=0.5, ls="--"); ax.text(-75.5, -23.0, "Tropic of Capricorn", fontsize=6, color=MUTED)
-    ax.axhline(0, color=MUTED, lw=0.5, ls=":"); ax.text(-75.5, 0.4, "Equator", fontsize=6, color=MUTED)
-    off = {"Manaus": (0.8, 0.8), "Belem": (0.8, 0.6), "Cuiaba": (-1.0, -1.8), "Brasilia": (0.9, 0.5), "Belo_Horizonte": (0.9, 0.4),
-           "Fortaleza": (-1.5, 1.0), "Recife": (-1.2, -1.9), "Rio_de_Janeiro": (0.9, -1.4), "Sao_Paulo": (0.6, 0.9),
-           "Curitiba": (-1.0, -0.4), "Porto_Alegre": (-1.0, -0.4)}
+    ax.axhline(-23.44, color=MUTED, lw=0.5, ls="--"); ax.text(-75.5, -22.9, "Tropic of Capricorn", color=MUTED)
+    ax.axhline(0, color=MUTED, lw=0.5, ls=":"); ax.text(-75.5, 0.5, "Equator", color=MUTED)
+    # label anchor offsets (degrees) and alignment, set so that no label touches a marker, a line or another label
+    off = {"Manaus": (0.0, -2.1, "center"), "Belem": (-1.1, 0.0, "right"), "Cuiaba": (0.0, -2.6, "center"),
+           "Brasilia": (1.0, 0.4, "left"), "Belo_Horizonte": (1.0, 0.6, "left"), "Fortaleza": (-1.0, -1.7, "right"),
+           "Recife": (-1.0, -2.3, "right"), "Rio_de_Janeiro": (0.9, -3.2, "left"), "Sao_Paulo": (-1.0, 1.7, "right"),
+           "Curitiba": (-1.0, -0.7, "right"), "Porto_Alegre": (-1.0, -0.7, "right")}
     for c in CITIES:
         ax.plot(desc.lon[c], desc.lat[c], MK[mar[c]], color=COL[mar[c]], ms=5.5, mec="white", mew=0.6, zorder=3)
-        dx, dy = off[c]; ha = "left" if dx > 0 else ("right" if c in ("Curitiba", "Porto_Alegre") else "center")
-        ax.text(desc.lon[c] + dx, desc.lat[c] + dy, NAME[c], fontsize=6.5, color=INK, ha=ha)
-    ax.set_xlim(-76, -30); ax.set_ylim(-36, 7); ax.set_aspect("equal"); ax.set_xlabel("Longitude (°)"); ax.set_ylabel("Latitude (°)")
+        dx, dy, ha = off[c]
+        ax.text(desc.lon[c] + dx, desc.lat[c] + dy, NAME[c].replace("Rio de Janeiro", "Rio de\nJaneiro"), color=INK, ha=ha, va="center", linespacing=1.0)
+    ax.set_xlim(-76, -30); ax.set_ylim(-36, 7); ax.set_aspect("equal")
+    ax.set_xlabel("Longitude (°)"); ax.set_ylabel("Latitude (°)")
     for s in ("top", "right"): ax.spines[s].set_visible(True)
-    ax.legend(handles=exp_handles(), loc="lower right", frameon=False); save(fig, "Fig1")
+    ax.legend(handles=exp_handles(), loc="lower right", frameon=False, handlelength=1.0, handletextpad=0.4, borderaxespad=0.3)
+    save(fig, "Fig1")
 
-    # Fig 2
-    fig, axes = plt.subplots(3, 4, figsize=(174 * MM, 115 * MM), sharex=True, sharey=True)
+    # Fig 2: annual cycles, 174 mm wide
+    fig, axes = plt.subplots(3, 4, figsize=(174 * MM, 132 * MM), sharex=True, sharey=True, layout="constrained")
     order = sorted(CITIES, key=lambda c: desc.abs_lat[c])
     for ax, c in zip(axes.flat, order):
         x = load(c); x["m"] = x.date.dt.month
@@ -587,72 +617,80 @@ def figures():
         z = lambda s: (s - s.mean()) / s.std()
         ax.plot(toa.index, z(toa), color=MUTED, ls="--", lw=1.0)
         ax.plot(kt.index, z(kt), color=COL[mar[c]], lw=1.6, marker=MK[mar[c]], ms=3); ax.axhline(0, color="#cccccc", lw=0.4)
-        ax.set_title(f"{NAME[c]}  ({desc.abs_lat[c]:.1f}° S)\nr = {desc.r_phase_Kt_TOA[c]:+.2f}", loc="left")
+        ax.set_title(f"{NAME[c]} ({num(desc.abs_lat[c], '.1f')}° S)\n{RPH} = {num(desc.r_phase_Kt_TOA[c])}", loc="left")
         ax.set_xticks(range(1, 13)); ax.set_xticklabels(list("JFMAMJJASOND"))
     for ax in axes[:, 0]: ax.set_ylabel("Standardized\nmonthly mean")
     lg = axes.flat[-1]; lg.axis("off")
     lg.legend(handles=[Line2D([], [], color=MUTED, ls="--", label="TOA insolation"),
-                       Line2D([], [], color=COL[True], marker="o", ms=3, label="Clearness index $K_T$ (maritime)"),
-                       Line2D([], [], color=COL[False], marker="^", ms=3, label="Clearness index $K_T$ (continental)")], loc="center", frameon=False)
-    fig.tight_layout(h_pad=0.6, w_pad=0.6); save(fig, "Fig2")
+                       Line2D([], [], color=COL[True], marker="o", ms=3, label=f"Clearness index {KT}\n(maritime-exposed)"),
+                       Line2D([], [], color=COL[False], marker="^", ms=3, label=f"Clearness index {KT}\n(continental)")],
+              loc="center", frameon=False)
+    save(fig, "Fig2")
 
-    # Fig 3
+    # Fig 3: decomposition bars, 84 mm wide; group names as headings inside the axes
     cont = sorted([c for c in CITIES if not mar[c]], key=lambda c: t2.R2_med[c]); mari = sorted([c for c in CITIES if mar[c]], key=lambda c: t2.R2_med[c])
-    fig, ax = plt.subplots(figsize=(84 * MM, 92 * MM)); y = 0; yt, yl = [], []
-    for c in cont + [None] + mari:
-        if c is None: y += 0.6; continue
-        f = t2.f[c]; syn = t2.SS_med[c] * (1 - f)
-        ax.barh(y, f, color="#4a4a4a", height=0.7, edgecolor="white", lw=0.8)
-        ax.barh(y, syn, left=max(f, 0), color="#bdbdbd", height=0.7, edgecolor="white", lw=0.8, hatch="////")
-        ax.errorbar(t2.R2_med[c], y, xerr=[[t2.R2_med[c] - t2.R2_min[c]], [t2.R2_max[c] - t2.R2_med[c]]], fmt="none", ecolor=INK, elinewidth=0.6, capsize=1.5)
-        ax.text(t2.R2_max[c] + 0.015, y, f"{t2.R2_med[c]:.2f}", va="center", fontsize=6.5, color=INK)
-        yt.append(y); yl.append(NAME[c]); y += 1
-    ax.set_yticks(yt); ax.set_yticklabels(yl)
-    ax.text(-0.42, (len(cont) - 1) / 2, "Continental", rotation=90, ha="right", va="center", transform=ax.get_yaxis_transform(), fontsize=7, color=COL[False])
-    ax.text(-0.42, len(cont) + 0.6 + (len(mari) - 1) / 2, "Maritime-exposed", rotation=90, ha="right", va="center", transform=ax.get_yaxis_transform(), fontsize=7, color=COL[True])
-    ax.set_xlim(0, 0.9); ax.set_xlabel("Explained variance $R^2$ (walk-forward, 2018–2023)")
-    ax.legend(handles=[Patch(fc="#4a4a4a", label="Seasonal share $f$"), Patch(fc="#bdbdbd", hatch="////", ec="white", label="Synoptic contribution $SS\\,(1-f)$")],
-              loc="lower right", frameon=False, bbox_to_anchor=(1.0, -0.32)); save(fig, "Fig3")
+    fig, ax = plt.subplots(figsize=(84 * MM, 112 * MM), layout="constrained"); y = 0; yt, yl = [], []
+    for grp, label in ((cont, LAB[False]), (mari, LAB[True])):
+        for c in grp:
+            f = t2.f[c]; syn = t2.SS_med[c] * (1 - f)
+            ax.barh(y, f, color="#4a4a4a", height=0.7, edgecolor="white", lw=0.8)
+            ax.barh(y, syn, left=max(f, 0), color="#bdbdbd", height=0.7, edgecolor="white", lw=0.8, hatch="////")
+            ax.errorbar(t2.R2_med[c], y, xerr=[[t2.R2_med[c] - t2.R2_min[c]], [t2.R2_max[c] - t2.R2_med[c]]], fmt="none", ecolor=INK, elinewidth=0.6, capsize=1.5)
+            ax.text(t2.R2_max[c] + 0.015, y, f"{t2.R2_med[c]:.2f}", va="center", color=INK)
+            yt.append(y); yl.append(NAME[c]); y += 1
+        ax.text(0.0, y - 0.25, label, color=COL[label == LAB[True]], fontweight="bold", va="bottom", ha="left")
+        y += 0.9
+    ax.set_yticks(yt); ax.set_yticklabels(yl); ax.set_ylim(-0.6, y - 0.2)
+    ax.set_xlim(0, 0.9); ax.set_xlabel("Explained variance $R$² (walk-forward, 2018–2023)")
+    fig.legend(handles=[Patch(fc="#4a4a4a", label="Seasonal share $f$"),
+                        Patch(fc="#bdbdbd", hatch="////", ec="white", label="Synoptic contribution $SS\\,(1-f)$")],
+               loc="outside lower center", ncol=1, frameon=False)
+    save(fig, "Fig3")
 
-    # Fig 4
+    # Fig 4: descriptors, 174 mm wide
     def ci(comp, x):
         r = tests[(tests.design == "walkforward_bootstrap") & (tests.component == comp) & (tests.descriptor == x)]
         return (r.ci_lo.iloc[0], r.ci_hi.iloc[0]) if len(r) else None
-    fig, axes = plt.subplots(1, 3, figsize=(174 * MM, 62 * MM))
-    panels = [("f", np.log10(desc.dist_coast_km + 1), "dist_coast_km", "Distance to coast (km, log scale)", "Seasonal share $f$"),
-              ("f", desc.r_phase_Kt_TOA, "r_phase_Kt_TOA", "Phase correlation $r$ ($K_T$ vs TOA)", "Seasonal share $f$"),
+    fig, axes = plt.subplots(1, 3, figsize=(174 * MM, 74 * MM), layout="constrained")
+    panels = [("f", np.log10(desc.dist_coast_km + 1), "dist_coast_km", "Distance to the coast (km, log scale)", "Seasonal share $f$"),
+              ("f", desc.r_phase_Kt_TOA, "r_phase_Kt_TOA", f"Phase correlation {RPH} ({KT} vs TOA)", "Seasonal share $f$"),
               ("SS", desc.abs_lat, "abs_lat", "Latitude (° S)", "Synoptic skill $SS$")]
-    offs = {("b", "Brasilia"): (4, -6), ("b", "Belo_Horizonte"): (-14, 3), ("c", "Belem"): (-4, 5), ("c", "Manaus"): (4, -6)}
+    # site-code offsets in points (default: 3, 2), chosen so that no code touches a marker or another code
+    offs = {("a", "Manaus"): (-6, 6), ("a", "Brasilia"): (-21, -4), ("a", "Cuiaba"): (-2, -11), ("a", "Belo_Horizonte"): (-8, 5),
+            ("a", "Porto_Alegre"): (-21, -2),
+            ("b", "Cuiaba"): (-11, -13), ("b", "Brasilia"): (6, -13), ("b", "Manaus"): (5, -3), ("b", "Rio_de_Janeiro"): (3, 4),
+            ("b", "Belo_Horizonte"): (-23, 0),
+            ("c", "Belem"): (-10, 8), ("c", "Manaus"): (3, -10), ("c", "Fortaleza"): (5, -2), ("c", "Cuiaba"): (3, -10)}
     for ax, (comp, xv, xn, xl, ylab), lab in zip(axes, panels, "abc"):
         yv = t2.f if comp == "f" else t2.SS_med
         for c in CITIES:
             ax.plot(xv[c], yv[c], MK[mar[c]], color=COL[mar[c]], ms=5, mec="white", mew=0.5)
-            ax.annotate(CODE[c], (xv[c], yv[c]), xytext=offs.get((lab, c), (3, 2)), textcoords="offset points", fontsize=5.5, color=MUTED)
+            ax.annotate(CODE[c], (xv[c], yv[c]), xytext=offs.get((lab, c), (3, 2)), textcoords="offset points", color=INK)
         rho, p = spearmanr(yv.loc[CITIES], xv.loc[CITIES])
-        txt = f"ρ = {rho:+.2f} (p = {p:.3f})" if p >= 0.001 else f"ρ = {rho:+.2f} (p < 0.001)"
+        txt = f"ρ = {num(rho)} (p = {p:.3f})" if p >= 0.001 else f"ρ = {num(rho)} (p < 0.001)"
         b = ci(comp, xn)
-        if b: txt += f"\n95% CI [{b[0]:+.2f}, {b[1]:+.2f}]"
-        if lab == "a": ax.text(0.97, 0.97, txt, transform=ax.transAxes, va="top", ha="right", fontsize=6.5)
-        else: ax.text(0.03, 0.97, txt, transform=ax.transAxes, va="top", fontsize=6.5)
-        ax.set_xlabel(xl); ax.set_ylabel(ylab); ax.set_title(f"({lab})", loc="left")
+        if b: txt += f"\n95% CI [{num(b[0])}, {num(b[1])}]"
+        if lab == "a": ax.text(0.98, 0.98, txt, transform=ax.transAxes, va="top", ha="right")
+        else: ax.text(0.02, 0.98, txt, transform=ax.transAxes, va="top")
+        ax.set_xlabel(xl); ax.set_ylabel(ylab); panel(ax, lab)
         if xn == "dist_coast_km":
             ax.set_xticks(np.log10(np.array([0, 10, 100, 1000]) + 1)); ax.set_xticklabels(["0", "10", "100", "1000"])
-    fig.tight_layout(w_pad=1.2, rect=(0, 0.09, 1, 1)); fig.legend(handles=exp_handles(), loc="lower center", ncol=2, frameon=False); save(fig, "Fig4")
+        ax.margins(x=0.08, y=0.12)
+    fig.legend(handles=exp_handles(), loc="outside lower center", ncol=2, frameon=False); save(fig, "Fig4")
 
-    # Fig 5
-    fig, axes = plt.subplots(1, 2, figsize=(174 * MM, 70 * MM), sharex=True)
+    # Fig 5: interannual distribution, 174 mm wide
+    fig, axes = plt.subplots(1, 2, figsize=(174 * MM, 78 * MM), sharex=True, layout="constrained")
     for ax, comp, ylab, lab in zip(axes, ("f", "SS"), ("Seasonal share $f$", "Synoptic skill $SS$"), "ab"):
         for i, c in enumerate(order):
             v = ym[ym.city == c][comp].values
             ax.plot(np.full(len(v), i) + np.linspace(-0.18, 0.18, len(v)), v, "o", color="#9a9a9a", ms=2.5, mew=0)
             ax.plot(i, np.median(v), MK[mar[c]], color=COL[mar[c]], ms=6, mec="white", mew=0.6, zorder=3)
         ax.axhline(0, color="#cccccc", lw=0.4); ax.set_xticks(range(len(order))); ax.set_xticklabels([CODE[c] for c in order])
-        ax.set_xlabel("Site (ordered by latitude, north to south)"); ax.set_ylabel(ylab); ax.set_title(f"({lab})", loc="left")
+        ax.set_xlabel("Site (ordered by latitude, north to south)"); ax.set_ylabel(ylab); panel(ax, lab)
     h = [Line2D([], [], marker="o", ls="", color="#9a9a9a", ms=3, label="Single test year"),
          Line2D([], [], marker="o", ls="", color=COL[True], ms=5, label="Median, maritime-exposed"),
          Line2D([], [], marker="^", ls="", color=COL[False], ms=5, label="Median, continental")]
-    fig.tight_layout(w_pad=1.5, rect=(0, 0.08, 1, 1)); fig.legend(handles=h, loc="lower center", ncol=3, frameon=False); save(fig, "Fig5")
-
+    fig.legend(handles=h, loc="outside lower center", ncol=3, frameon=False); save(fig, "Fig5")
 
 # ----------------------------------------------------------------- Online Resources (.xlsx)
 ESM_SHEETS = {
