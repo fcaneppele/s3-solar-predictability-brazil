@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.1.2 — 2026-12 (accompanies the manuscript submitted for publication)
+
+### Changed (figures only)
+- `figures()`: Figures 1–5 now follow the journal artwork format. Each figure has an exact width of 84 mm (Figs. 1 and 3) or 174 mm (Figs. 2, 4 and 5), height ≤ 234 mm; all lettering is Arial 8 pt (panel labels 9 pt); TIFF files are RGB without an alpha channel (600 dpi, LZW); EPS and PDF files carry a fixed creation date (`SOURCE_DATE_EPOCH`). Each figure starts from Matplotlib's default settings and its layout is frozen after one pass, so the notebook, a plain Python session and the checking callback write byte-identical files.
+- Label positions in Figs. 1 and 4 were adjusted so that no label touches a marker, a reference line or another label; grey lettering was darkened and the continental colour changed from #c2571a to #b8501a for a text contrast of at least 4.5:1; values printed in the figures use the Unicode minus sign; the phase correlation is labelled r_phase and K_T is set as a subscripted symbol, as in the text; in Fig. 3 the group names are headings inside the plot.
+- `figures(check=None)` accepts an optional callback that receives each finished figure before it is saved (used to test lettering size and overlaps).
+
+No table, value or Online Resource changed: `results/tables/`, `results/predictions/` and `results/esm/` are byte-identical to v1.1.1. `Table3.csv` holds the four Hargreaves–Samani values that the article now reports in the text of Section 3.6.
+
 ## v1.1.1 — 2026-12 (accompanies the manuscript submitted for publication)
 
 ### Fixed
