@@ -1,5 +1,14 @@
 # Changelog
 
+## v1.1.3 — 2026-12 (accompanies the manuscript submitted for publication)
+
+### Changed (figure layout only)
+- Fig. 5: the site codes on the horizontal axes are set in two rows (every other site on a longer minor tick), so that no two codes touch at the printed width of 174 mm; lettering stays at 8 pt.
+- Fig. 4: site labels that touched or crossed an axis (Belém in panel c; Cuiabá, Brasília and Belo Horizonte in panel b) were moved, together with the labels of São Paulo and Curitiba in panel b and Brasília in panel c, and the horizontal margins of panels b and c were widened so that every label lies inside the axes without hiding any point; the panel statistics use italic ρ and p, as in the text.
+- Fig. 3: the group headings start off the vertical axis, and the axis title is set on two lines so that it stays clear of the figure edge.
+
+No table, value or Online Resource changed: `results/tables/`, `results/predictions/` and `results/esm/` are byte-identical to v1.1.2. Only the 12 files of Figs. 3–5 in `results/figures/` (EPS, PDF, TIFF and PNG; Figs. 1 and 2 are byte-identical to v1.1.2) and `figures()` in `src/s3pipe.py` changed, besides the version metadata.
+
 ## v1.1.2 — 2026-12 (accompanies the manuscript submitted for publication)
 
 ### Changed (figures only)
